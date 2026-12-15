@@ -78,17 +78,16 @@ export default function Anleitung() {
         <ul>
           <li>Eine HCU mit aktiver Plugin-Unterstützung (HCUweb öffnet die Plugin-Seite).</li>
           <li>Eine Bosch Smart Home Zentrale (SHC), Firmware aktuell gehalten.</li>
-          <li>Beide Systeme im selben Netzwerk und per IP oder Name erreichbar.</li>
-          <li>Für die Bosch-Seite: die Bosch Companion App, um die Pairing-PIN anzuzeigen.</li>
+          <li>Die lokale IP-Adresse und das Systempasswort des Bosch Smart Home Controllers.</li>
+          <li>HCU und Controller muessen sich gegenseitig erreichen koennen; LAN und WLAN koennen kombiniert werden.</li>
         </ul>
         <p className="hint">
-          Prüfen können Sie die Erreichbarkeit einfach, indem Sie die IP-Adresse des
-          Bosch-Controllers im Browser aufrufen - eine Zertifikatswarnung ist normal und
-          bestätigt lediglich, dass die Zentrale antwortet.
+          Gastnetzwerke oder Client-Isolation koennen die Verbindung blockieren. Eine
+          Portfreigabe ins Internet ist nicht erforderlich.
         </p>
       </Section>
 
-      <Section id="einrichtung" title="3. Ersteinrichtung in fünf Schritten">
+      <Section id="einrichtung" title="3. Ersteinrichtung in sechs Schritten">
         <ol className="steps">
           <li>
             <strong>Plugin in HCUweb installieren.</strong> Nach der Installation öffnet die
@@ -96,15 +95,21 @@ export default function Anleitung() {
             führt ein Link direkt in diese WebUI.
           </li>
           <li>
-            <strong>Bosch-Pairing-PIN bereitlegen.</strong> In der Bosch Companion App unter
-            <em> Einstellungen - Systemsteuerung - Systemdaten - Pairing-PIN</em>. Die PIN ist
-            zeitlich begrenzt gültig, also erst im nächsten Schritt ablesen.
+            <strong>Controllerdaten bereitlegen.</strong> Verwenden Sie die lokale IP-Adresse
+            Ihres Bosch-Controllers und das Systempasswort, das bei seiner Ersteinrichtung
+            festgelegt wurde. Eine Pairing-PIN aus der App gibt es fuer diesen Ablauf nicht.
           </li>
           <li>
             <strong>Koppeln.</strong> Auf dem Reiter <em>Dashboard</em> steht die Karte
-            „Bosch Smart Home Zentrale". Dort die IP-Adresse (oder den Namen) des Controllers
-            und die PIN eintragen und auf <em>Koppeln</em> klicken. Danach innerhalb des
-            angezeigten Zeitfensters die <strong>Pairing-Taste am Controller</strong> drücken.
+            „Bosch Smart Home Zentrale". Dort lokale IP-Adresse und Systempasswort eintragen.
+            Beim <strong>SHC II</strong> die Taste an der Vorderseite kurz druecken; beim
+            aelteren SHC gedrueckt halten, bis die LEDs blinken. Direkt danach auf
+            <em> Koppeln</em> klicken.
+          </li>
+          <li>
+            <strong>Registrierung und Verbindung pruefen.</strong> Das Plugin erstellt das
+            Client-Zertifikat, registriert den Client und ruft bei erfolgreicher Verbindung
+            die verfuegbaren Bosch-Geraete ab.
           </li>
           <li>
             <strong>Geräte in der Homematic Inbox annehmen.</strong> Nach erfolgreichem Koppeln
@@ -152,7 +157,7 @@ export default function Anleitung() {
           </dd>
         </dl>
         <p className="hint">
-          Die kleine Ziffer in eckigen Klammern neben jedem Eintrag zeigt denselben Wert auch
+            Die kleine Ziffer in eckigen Klammern neben jedem Eintrag zeigt denselben Wert auch
           ohne Tooltip.
         </p>
       </Section>
@@ -316,14 +321,14 @@ export default function Anleitung() {
             Weboberfläche. Sie wird nur lokal im Plugin gespeichert und verlässt das Gerät nie.
           </li>
           <li>
-            Sie ist bewusst von der Bosch-Pairing-PIN zu unterscheiden: Die Pairing-PIN ist
-            zeitlich begrenzt und dient nur dem einmaligen Koppeln; die WebUI-PIN schützt
-            wiederkehrende Bedienschritte im laufenden Betrieb.
+            Sie ist unabhaengig vom Bosch-Controller-Pairing. Fuer die Bosch-Registrierung
+            werden Systempasswort, Client-Zertifikat und physische Freigabe am Controller
+            verwendet; eine App-PIN wird nicht benoetigt.
           </li>
           <li>
             Der Bosch-Client (<code>oss_...</code>) kann jederzeit über <em>Entkoppeln</em>
-            entfernt werden. Zusätzlich lässt er sich in der Bosch App unter den verbundenen
-            Clients kontrollieren und löschen.
+            aus dem lokalen Plugin-Speicher entfernt werden. Um ihn auch auf dem Controller
+            zu entfernen, oeffnen Sie in der Bosch App <em>Management - Mobile devices</em>.
           </li>
           <li>
             Die Bosch Local API ist ausdrücklich der privaten Nutzung vorbehalten. Der
@@ -334,17 +339,31 @@ export default function Anleitung() {
 
       <Section id="probleme" title="10. Häufige Probleme und Lösungen">
         <dl className="anl-defs">
-          <dt>Koppeln schlägt mit „Zeit abgelaufen“ fehl</dt>
+          <dt>Registrierung wird nicht freigegeben oder laeuft in einen Timeout</dt>
           <dd>
-            Die Pairing-PIN und das Zeitfenster sind abgelaufen. Ablauf wiederholen: Neue PIN
-            ablesen, Koppeln klicken, Pairing-Taste zügig drücken. Die Taste muss gedrückt
-            werden, <em>nachdem</em> das Koppeln ausgelöst wurde.
+            Pruefen Sie, ob Sie beim SHC II die Fronttaste kurz gedrueckt haben und danach
+            unmittelbar <em>Koppeln</em> ausgewaehlt haben. Bosch dokumentiert in der
+            Registrierungsanleitung kein festes Zeitlimit. Falls die Freigabe nicht mehr aktiv
+            ist, starten Sie den Ablauf erneut.
           </dd>
-          <dt>„Verbindung abgelehnt“ oder Zertifikatsfehler</dt>
+          <dt>HTTP 401 oder HTTP 400 bei der Registrierung</dt>
           <dd>
-            Meist hat der Bosch-Controller eine neue IP-Adresse bekommen oder die Zentrale wurde
-            zurückgesetzt. Adresse im Dashboard prüfen, ggf. neu koppeln. Nach einem
-            Werksreset muss der alte Client ohnehin neu gekoppelt werden.
+            Laut Bosch bedeutet HTTP 401, dass das Systempasswort falsch ist. HTTP 400 weist
+            auf ein ungueltiges Zertifikat oder ungueltige Parameter hin. Andere Statuscodes
+            werden hier nicht pauschal einer Ursache zugeordnet.
+          </dd>
+          <dt>Controller oder Port nicht erreichbar</dt>
+          <dd>
+            Kontrollieren Sie die lokale Controller-IP und ob HCU und SHC im Netzwerk
+            gegenseitig erreichbar sind. Gastnetzwerke und Client-Isolation koennen LAN/WLAN-
+            Kommunikation verhindern. Die Registrierung nutzt Port 8443, die Local API Port
+            8444; eine Portfreigabe zum Internet ist nicht erforderlich.
+          </dd>
+          <dt>Verbindung nach erfolgreicher Registrierung fehlgeschlagen</dt>
+          <dd>
+            Die Client-Registrierung kann bereits gespeichert sein, obwohl der anschliessende
+            API-Aufruf scheitert. Pruefen Sie IP-Adresse, Netzwerk und TLS-Verbindung; das
+            Plugin versucht die Verbindung automatisch erneut.
           </dd>
           <dt>Badges HCU getrennt, Plugin läuft aber</dt>
           <dd>

@@ -58,7 +58,10 @@ $env:BOSCH_PAIR_PORT='18443'; $env:BOSCH_API_PORT='18444'; $env:BOSCH_INFO_PORT=
 node server/index.js                           # dann im WebUI auf http://localhost:8341 pairen
 ```
 
-Pairing-PIN des Mocks: `12345678901234567890`, Host `127.0.0.1`.
+Test-Systempasswort des Mocks: `12345678901234567890`, Host `127.0.0.1`. Das ist ein
+lokaler Testwert und kein Bosch-Systempasswort. Der Mock prueft das Bosch-Requestformat,
+das RSA-2048-Zertifikat und den registrierten Client-Fingerabdruck; er ersetzt keinen
+Hardwaretest.
 
 ## Build & Installation auf der HCU (aus Quellcode)
 
@@ -86,7 +89,7 @@ server/
   bosch/
     index.js        BoschManager: Lifecycle, Inventar, States, Events, Pairing
     shc-client.js   mTLS-REST + Long-Poll-Events (Port-Overrides fuer Tests)
-    pairing.js      Client-Zertifikat + POST/DELETE :8443/smarthome/clients
+    pairing.js      Client-Zertifikat + POST :8443/smarthome/clients
   webui/            Express-Server (REST /api/*, SSE /api/events, Static)
     public/         Build-Ausgabe des SPA (generiert, im Image enthalten)
 webui-src/          React+Vite-Quellcode der WebUI

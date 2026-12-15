@@ -18,6 +18,7 @@ const EventEmitter = require('events');
 
 const API_PORT = 8444;
 const INFO_PORT = 8446;
+const API_VERSION = '3.12';
 const JSONRPC_PATH = '/remote/json-rpc';
 
 class ShcClient extends EventEmitter {
@@ -33,6 +34,7 @@ class ShcClient extends EventEmitter {
     this.clientId = opts.clientId || null;
     this.apiPort = opts.apiPort || API_PORT;
     this.infoPort = opts.infoPort || INFO_PORT;
+    this.ca = opts.ca;
     this.eventsActive = false;
     this._subscriptionId = null;
     this._longPollAbort = null;
@@ -52,6 +54,7 @@ class ShcClient extends EventEmitter {
     return new Promise((resolve, reject) => {
       const payload = body !== undefined ? Buffer.from(JSON.stringify(body), 'utf8') : null;
       const headers = { Accept: 'application/json' };
+      if (withCert) headers['api-version'] = API_VERSION;
       if (payload) {
         headers['Content-Type'] = 'application/json';
         headers['Content-Length'] = payload.length;
@@ -62,6 +65,7 @@ class ShcClient extends EventEmitter {
         method,
         path,
         rejectUnauthorized: false, // SHC uses a self-signed certificate
+        ca: this.ca,
         timeout: timeoutMs,
         headers,
       };
@@ -147,9 +151,9 @@ class ShcClient extends EventEmitter {
       port: this.apiPort,
       method: 'POST',
       path: JSONRPC_PATH,
-      body: { jsonrpc: '2.0', id, method, params },
+      body: [{ jsonrpc: '2.0', id, method, params }],
       timeoutMs,
-    });
+    }).then((response) => Array.isArray(response) ? response[0] : response);
   }
 
   /** Start the event loop. Resolves once the subscription is active. */

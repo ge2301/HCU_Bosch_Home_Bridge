@@ -4,7 +4,7 @@
 // Simulates the local SHC API closely enough to develop and test the plugin
 // without physical hardware:
 //   :18446  GET /smarthome/public/information            (no client cert)
-//   :18443  POST/DELETE /smarthome/clients               (pairing, Systempassword header)
+//   :18443  POST /smarthome/clients                      (registration, Systempassword header)
 //   :18444  /smarthome/** + /remote/json-rpc             (mTLS client cert required)
 //
 // Event model: every successful PUT on a service state broadcasts an
@@ -16,9 +16,10 @@
 // Programmatic: const { createMockShc } = require('./mock-shc'); await createMockShc({...}).start()
 
 const https = require('https');
+const crypto = require('crypto');
 const selfsigned = require('selfsigned');
 
-const DEFAULTS = { pairPort: 18443, apiPort: 18444, infoPort: 18446, pin: '12345678901234567890' };
+const DEFAULTS = { pairPort: 18443, apiPort: 18444, infoPort: 18446, systemPassword: '12345678901234567890', physicalApproval: true, responseDelayMs: 0 };
 
 // ---------------------------------------------------------------------------
 // fake device inventory (deviceTypes + service ids mirror the real Bosch
@@ -114,7 +115,8 @@ class MockShc {
   constructor(opts = {}) {
     this.opts = Object.assign({}, DEFAULTS, opts);
     this.state = buildFakeState();
-    this.pairedClients = new Map(); // clientId -> {clientKey, role}
+    this.pairedClients = new Map(); // client id -> {fingerprint, primaryRole}
+    this.apiRequests = [];
     this.subscribers = new Map();   // subId -> queue[]
     this.pendingPolls = [];         // {resolve, queue}
     this.servers = [];
@@ -140,6 +142,8 @@ class MockShc {
 
   async stop() {
     if (this.tickTimer) clearInterval(this.tickTimer);
+    for (const poll of this.pendingPolls) poll.cancel();
+    this.pendingPolls = [];
     for (const { server, close } of this.servers) {
       try { close(); } catch { /* ignore */ }
       try { server.closeAllConnections && server.closeAllConnections(); } catch { /* ignore */ }
@@ -176,7 +180,8 @@ class MockShc {
   _hasClientCert(req) {
     try {
       const cert = req.socket.getPeerCertificate();
-      return cert && cert.raw && cert.raw.length > 0;
+      return cert && cert.fingerprint256 && Array.from(this.pairedClients.values())
+        .some((client) => client.fingerprint === cert.fingerprint256);
     } catch { return false; }
   }
 
@@ -224,28 +229,44 @@ class MockShc {
   async _pairApp(req, res) {
     if (req.method === 'POST' && req.url === '/smarthome/clients') {
       const sysPw = req.headers.systempassword || '';
-      const expected = Buffer.from(this.opts.pin, 'utf8').toString('base64');
+      const expected = Buffer.from(this.opts.systemPassword, 'utf8').toString('base64');
       if (sysPw !== expected) return this._sendJson(res, 401, { error: 'invalid system password' });
+      if (!this.opts.physicalApproval) return this._sendJson(res, 403, { error: 'registration not approved' });
+      if (this.opts.registrationStatus) return this._sendJson(res, this.opts.registrationStatus, { error: 'simulated registration response' });
       const body = await this._readBody(req);
-      if (!body || !body.clientId || !String(body.clientId).startsWith('oss_')) {
-        return this._sendJson(res, 400, { error: 'clientId must start with oss_' });
+      if (!body || body['@type'] !== 'client' || !body.id || !String(body.id).startsWith('oss_') ||
+          !body.name || !String(body.name).startsWith('oss_')) {
+        return this._sendJson(res, 400, { error: 'invalid client identity' });
       }
-      if (body.role !== 'ROLE_RESTRICTED_CLIENT' && body.role !== 'ROLE_FULL_CLIENT') {
+      if (body.primaryRole !== 'ROLE_RESTRICTED_CLIENT') {
         return this._sendJson(res, 400, { error: 'invalid role' });
       }
-      this.pairedClients.set(body.clientId, { clientKey: body.clientKey, role: body.role });
-      return this._sendJson(res, 200, { id: this.pairedClients.size, clientId: body.clientId });
-    }
-    if (req.method === 'DELETE' && /^\/smarthome\/clients\//.test(req.url)) {
-      const clientId = decodeURIComponent(req.url.split('/').pop());
-      const auth = Buffer.from(String(req.headers.authorization || '').replace(/^Basic /, ''), 'base64').toString('utf8');
-      const [id, key] = auth.split(':');
-      const rec = this.pairedClients.get(clientId);
-      if (id === clientId && rec && rec.clientKey === key) {
-        this.pairedClients.delete(clientId);
-        return this._sendJson(res, 200);
+      let clientCertificate;
+      try {
+        clientCertificate = new crypto.X509Certificate(String(body.certificate || '').replace(/\r/g, '\n'));
+      } catch {
+        return this._sendJson(res, 400, { error: 'invalid client certificate' });
       }
-      return this._sendJson(res, 401, { error: 'unauthorized' });
+      const details = clientCertificate.publicKey.asymmetricKeyDetails || {};
+      if (clientCertificate.publicKey.asymmetricKeyType !== 'rsa' || details.modulusLength !== 2048) {
+        return this._sendJson(res, 400, { error: 'client certificate must use RSA 2048' });
+      }
+      this.lastRegistration = {
+        port: this.opts.pairPort,
+        path: req.url,
+        systemPasswordAccepted: true,
+        fields: Object.keys(body).sort(),
+        clientId: body.id,
+        name: body.name,
+        primaryRole: body.primaryRole,
+        certificateFingerprint: clientCertificate.fingerprint256,
+        modulusLength: details.modulusLength,
+        certificateUsesCrOnly: String(body.certificate).includes('\r') && !String(body.certificate).includes('\n'),
+      };
+      this.pairedClients.set(body.id, { fingerprint: clientCertificate.fingerprint256, primaryRole: body.primaryRole });
+      if (this.opts.responseDelayMs) await new Promise((resolve) => setTimeout(resolve, this.opts.responseDelayMs));
+      if (res.destroyed) return;
+      return this._sendJson(res, 200, { id: this.pairedClients.size, clientId: body.id });
     }
     this._sendJson(res, 404, { error: 'not found' });
   }
@@ -253,6 +274,7 @@ class MockShc {
   // ---- :8444-equivalent API + JSON-RPC ---------------------------------------
 
   async _apiApp(req, res) {
+    this.apiRequests.push({ method: req.method, url: req.url, apiVersion: req.headers['api-version'] || '' });
     if (!this._hasClientCert(req)) {
       return this._sendJson(res, 403, { error: 'client certificate required' });
     }
@@ -306,34 +328,35 @@ class MockShc {
   }
 
   _jsonrpc(msg, res) {
-    if (!msg || !msg.method) return this._sendJson(res, 400);
-    if (msg.method === 'RE/subscribe') {
+    const request = Array.isArray(msg) ? msg[0] : msg;
+    if (!request || !request.method) return this._sendJson(res, 400);
+    if (request.method === 'RE/subscribe') {
       const subId = Math.floor(Math.random() * 1e9);
       this.subscribers.set(subId, []);
-      return this._sendJson(res, 200, { jsonrpc: '2.0', id: msg.id, result: subId });
+      return this._sendJson(res, 200, [{ jsonrpc: '2.0', id: request.id, result: subId }]);
     }
-    if (msg.method === 'RE/unsubscribe') {
-      this.subscribers.delete(msg.params[0]);
-      return this._sendJson(res, 200, { jsonrpc: '2.0', id: msg.id, result: true });
+    if (request.method === 'RE/unsubscribe') {
+      this.subscribers.delete(request.params[0]);
+      return this._sendJson(res, 200, [{ jsonrpc: '2.0', id: request.id, result: true }]);
     }
-    if (msg.method === 'RE/longPoll') {
-      const [subId, seconds] = msg.params;
+    if (request.method === 'RE/longPoll') {
+      const [subId, seconds] = request.params;
       const queue = this.subscribers.get(subId);
-      if (!queue) return this._sendJson(res, 200, { jsonrpc: '2.0', id: msg.id, result: [] });
+      if (!queue) return this._sendJson(res, 200, [{ jsonrpc: '2.0', id: request.id, result: [] }]);
       const drain = () => {
         clearTimeout(timer);
         const idx = this.pendingPolls.indexOf(entry);
         if (idx >= 0) this.pendingPolls.splice(idx, 1);
         const out = queue.splice(0, queue.length).map((n) => { n.params[0] = subId; return n; });
-        this._sendJson(res, 200, { jsonrpc: '2.0', id: msg.id, result: out });
+        this._sendJson(res, 200, [{ jsonrpc: '2.0', id: request.id, result: out }]);
       };
-      const entry = { drain };
       const timer = setTimeout(drain, Math.min((seconds || 30) * 1000, 40000));
+      const entry = { drain, cancel: () => clearTimeout(timer) };
       if (queue.length) { drain(); return; }
       this.pendingPolls.push(entry);
       return;
     }
-    this._sendJson(res, 200, { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'method not found' } });
+    this._sendJson(res, 200, [{ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'method not found' } }]);
   }
 
   // ---- test helpers -----------------------------------------------------------
@@ -360,12 +383,12 @@ if (require.main === module) {
     pairPort: parseInt(getArg('--pair') || DEFAULTS.pairPort, 10),
     apiPort: parseInt(getArg('--api') || DEFAULTS.apiPort, 10),
     infoPort: parseInt(getArg('--info') || DEFAULTS.infoPort, 10),
-    pin: getArg('--pin') || DEFAULTS.pin,
+    systemPassword: getArg('--system-password') || DEFAULTS.systemPassword,
     tick: args.includes('--tick'),
   });
   mock.start().then(() => {
     console.log(`Mock SHC listening:`);
-    console.log(`  pairing : https://127.0.0.1:${mock.opts.pairPort}  (PIN: ${mock.opts.pin})`);
+    console.log(`  pairing : https://127.0.0.1:${mock.opts.pairPort}`);
     console.log(`  api     : https://127.0.0.1:${mock.opts.apiPort}  (mTLS)`);
     console.log(`  info    : https://127.0.0.1:${mock.opts.infoPort}`);
     console.log(`Devices: ${mock.state.devices.map((d) => d.id).join(', ')}`);

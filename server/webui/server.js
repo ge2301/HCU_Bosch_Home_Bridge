@@ -4,6 +4,7 @@
 // WEBLINK on the plugin config page can point straight at it.
 
 const path = require('path');
+const net = require('net');
 const express = require('express');
 const applog = require('../applog');
 
@@ -85,7 +86,11 @@ class WebUiServer {
     });
 
     // Settings read-back for the WebUI form
-    api.get('/settings', (_req, res) => res.json({ settings: this.ctx.store.getAll() }));
+    api.get('/settings', (_req, res) => {
+      const settings = this.ctx.store.getAll();
+      delete settings.webuiPin;
+      res.json({ settings });
+    });
 
     // Settings write-back from the WebUI (M4+ forms; store-level already works)
     api.patch('/settings', (req, res) => {
@@ -122,13 +127,16 @@ class WebUiServer {
     });
 
     api.post('/bosch/pair', async (req, res) => {
-      const { host, pin, name } = req.body || {};
-      if (!host || !pin) return res.status(400).json({ error: 'host und pin erforderlich' });
+      const { host, systemPassword, name } = req.body || {};
+      if (!net.isIP(host)) return res.status(400).json({ error: 'Gueltige lokale IP-Adresse des Bosch-Controllers erforderlich.' });
+      if (typeof systemPassword !== 'string' || systemPassword.length === 0) {
+        return res.status(400).json({ error: 'Bosch-Systempasswort erforderlich.' });
+      }
       if (!this.ctx.bosch) return res.status(503).json({ error: 'bosch manager missing' });
       try {
-        const status = await this.ctx.bosch.pair(host, pin, name);
+        const status = await this.ctx.bosch.pair(host, systemPassword, name);
         if (this.ctx.registry) this.ctx.registry.unparkPairedDevices();
-        res.json({ ok: true, status });
+        res.json({ ok: true, status, connected: status.connected });
       } catch (err) {
         res.status(400).json({ error: err.message });
       }

@@ -16,7 +16,7 @@ const { createMockShc } = require('./mock-shc');
 
 const ROOT = path.join(__dirname, '..');
 const HCU_WS_PORT = 19003;
-const SHC = { pairPort: 18443, apiPort: 18444, infoPort: 18446, pin: '12345678901234567890' };
+const SHC = { pairPort: 18443, apiPort: 18444, infoPort: 18446, systemPassword: '12345678901234567890' };
 const WEBUI_PORT = parseInt(process.env.DEMO_PORT || '8347', 10);
 const PLUGIN_ID = 'de.essers.gerrit.plugin.boschbridge';
 const HCU_IP = '192.168.178.128';
@@ -80,7 +80,7 @@ function webui(method, urlPath, body) {
 async function main() {
   mockShc = createMockShc(SHC);
   await mockShc.start();
-  console.log('[demo] mock SHC: pair=' + SHC.pairPort + ' api=' + SHC.apiPort + ' info=' + SHC.infoPort + ' PIN=' + SHC.pin);
+  console.log('[demo] mock SHC: pair=' + SHC.pairPort + ' api=' + SHC.apiPort + ' info=' + SHC.infoPort);
 
   const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), 'boschbridge-demo-'));
   fs.writeFileSync(path.join(tmpData, 'token.txt'), 'demo-token');
@@ -109,7 +109,7 @@ async function main() {
   console.log('[demo] WebUI: http://localhost:' + WEBUI_PORT);
 
   try {
-    const pair = await webui('POST', '/api/bosch/pair', { host: '127.0.0.1', pin: SHC.pin });
+    const pair = await webui('POST', '/api/bosch/pair', { host: '127.0.0.1', systemPassword: SHC.systemPassword });
     console.log('[demo] paired with mock SHC: ' + JSON.stringify(pair.status || pair).slice(0, 120));
   } catch (e) {
     console.log('[demo] pairing failed (already paired?):', e.message);

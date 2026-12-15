@@ -19,7 +19,7 @@ const { createMockShc } = require('./mock-shc');
 
 const ROOT = path.join(__dirname, '..');
 const HCU_WS_PORT = 19002;
-const SHC = { pairPort: 18453, apiPort: 18454, infoPort: 18455, pin: '12345678901234567890' };
+const SHC = { pairPort: 18453, apiPort: 18454, infoPort: 18455, systemPassword: '12345678901234567890' };
 const WEBUI_PORT = 8344;
 const PLUGIN_ID = 'de.essers.gerrit.plugin.boschbridge';
 const HCU_IP = '192.168.99.60';
@@ -142,7 +142,7 @@ async function run() {
   child.stdout.on('data', (d) => { childLog += d; });
   child.stderr.on('data', (d) => { childLog += d; });
   child.on('exit', (code) => {
-    if (code !== 0 && results.every((r) => r.ok)) {
+    if (code !== null && code !== 0 && results.every((r) => r.ok)) {
       console.log('plugin exited early (' + code + '):\n' + childLog);
       finish(1);
     }
@@ -158,7 +158,7 @@ async function run() {
   check('READY', ready.body.pluginReadinessStatus === 'READY');
 
   // pair with mock SHC over the WebUI
-  const pair = await webui('POST', '/api/bosch/pair', { host: '127.0.0.1', pin: SHC.pin });
+  const pair = await webui('POST', '/api/bosch/pair', { host: '127.0.0.1', systemPassword: SHC.systemPassword });
   check('paired with mock SHC', pair.ok === true && pair.status.connected, JSON.stringify(pair).slice(0, 120));
 
   // Pairing created new devices -> the plugin reconnects (3 s) and the mock's

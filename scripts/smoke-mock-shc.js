@@ -16,8 +16,8 @@ const { createMockShc } = require('./mock-shc');
 
 const ROOT = path.join(__dirname, '..');
 const WEBUI_PORT = 8343;
-const PIN = '12345678901234567890';
-const MOCK = { pairPort: 18443, apiPort: 18444, infoPort: 18446, pin: PIN };
+const SYSTEM_PASSWORD = '12345678901234567890';
+const MOCK = { pairPort: 18443, apiPort: 18444, infoPort: 18446, systemPassword: SYSTEM_PASSWORD };
 
 const results = [];
 let child;
@@ -96,7 +96,7 @@ async function run() {
   child.stdout.on('data', (d) => { childLog += d; });
   child.stderr.on('data', (d) => { childLog += d; });
   child.on('exit', (code) => {
-    if (code !== 0 && results.length && results.every((r) => r.ok)) {
+    if (code !== null && code !== 0 && results.length && results.every((r) => r.ok)) {
       console.log('plugin exited early (' + code + '):\n' + childLog);
       finish(1);
     }
@@ -104,12 +104,12 @@ async function run() {
 
   if (!await waitForWebui()) return fail('plugin webui reachable', 'timeout');
 
-  // 1. wrong PIN -> clean error
-  let r = await req('POST', '/api/bosch/pair', { host: '127.0.0.1', pin: 'wrongpin' });
-  check('pair with wrong PIN rejected', r.statusCode === 400 && /PIN/.test(String(r.body && r.body.error)), r.body && r.body.error);
+  // 1. wrong system password -> Bosch's documented 401
+  let r = await req('POST', '/api/bosch/pair', { host: '127.0.0.1', systemPassword: 'wrong-password' });
+  check('pair with wrong system password rejected', r.statusCode === 400 && /Systempasswort falsch/.test(String(r.body && r.body.error)), r.body && r.body.error);
 
-  // 2. correct PIN -> paired + connected + inventory
-  r = await req('POST', '/api/bosch/pair', { host: '127.0.0.1', pin: PIN });
+  // 2. correct system password -> paired + connected + inventory
+  r = await req('POST', '/api/bosch/pair', { host: '127.0.0.1', systemPassword: SYSTEM_PASSWORD });
   check('pairing accepted', r.statusCode === 200 && r.body.ok, JSON.stringify(r.body));
   const st = r.body && r.body.status;
   check('manager connected to mock SHC', st && st.paired && st.connected, JSON.stringify(st));
@@ -163,7 +163,7 @@ async function run() {
   // 8. unpair removes client from SHC + local material
   r = await req('POST', '/api/bosch/unpair');
   check('unpair ok', r.statusCode === 200 && r.body.ok && r.body.status.paired === false);
-  check('SHC client list empty again', mock.pairedClients.size === 0);
+  check('mock retains registered client (remote deletion is not in documented flow)', mock.pairedClients.size === 1);
   check('cert material deleted', !fs.existsSync(crt));
 
   finish(0);

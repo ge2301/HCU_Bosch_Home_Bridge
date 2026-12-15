@@ -40,12 +40,15 @@ angesprochen werden können, insbesondere Bosch-Home-Connect-Geräte
 - Homematic IP Home Control Unit (HCU) mit aktueller Firmware und
   aktivierter Möglichkeit zum Laden von Plugin-Images
 - Bosch Smart Home Zentrale (SHC) im selben Netzwerk wie die HCU
-- Bosch Companion App auf einem Smartphone (für die Pairing-PIN)
+- Bosch-Systempasswort, das bei der Ersteinrichtung des Controllers festgelegt wurde
 - Ein Windows- oder Linux-Rechner mit Docker, wenn Sie das Plugin-Image selbst
   bauen möchten; andernfalls genügt das fertige `tar.gz`-Paket
 
-Alle Komponenten müssen sich im selben lokalen Netzwerk befinden. Eine
-Internetverbindung ist für den Betrieb nicht erforderlich.
+Der Bosch-Controller und die HCU muessen sich gegenseitig im lokalen Netzwerk
+erreichen koennen. LAN und WLAN koennen kombiniert werden, wenn Router und
+Netzwerk dies zulassen. Gastnetzwerke oder Client-Isolation koennen die
+Verbindung verhindern. Eine Internetverbindung oder Portfreigabe ins Internet
+ist fuer den Betrieb nicht erforderlich.
 
 ## Installation
 
@@ -68,15 +71,26 @@ Nach der Installation koppeln Sie einmalig Ihre Bosch-Zentrale:
 1. Web-Interface der Bridge öffnen (Link auf der Plugin-Konfigurationsseite).
 2. Reiter **Einstellungen** bzw. **Dashboard** wählen und die Bosch-Kopplung
    starten.
-3. IP-Adresse oder Namen Ihrer Bosch-Zentrale eintragen.
-4. Pairing-PIN aus der Bosch Companion App eintragen:
-   **Profil → Systemsteuerung → Systemdaten → Pairing-PIN**.
-5. Innerhalb von zwei Minuten die Pairing-Taste an Ihrer Bosch-Zentrale drücken
-   und im Web-Interface bestätigen.
+3. Die lokale IP-Adresse Ihres Bosch Smart Home Controllers und das bei der
+   Ersteinrichtung festgelegte **Systempasswort** eingeben. Die IP-Adresse ist
+   nicht die Adresse der HCU oder des Smartphones.
+4. Am **Bosch Smart Home Controller II** die Taste an der Vorderseite kurz
+   druecken. Beim aelteren Controller die Taste gedrueckt halten, bis die LEDs
+   blinken.
+5. Unmittelbar danach im Web-Interface **Koppeln** waehlen. Es wird keine
+   Pairing-PIN aus der Bosch App benoetigt. Das Plugin erzeugt das Client-
+   Zertifikat und registriert den Client am Controller.
+6. Nach erfolgreicher Registrierung prueft das Plugin die Verbindung und laedt
+   die verfuegbaren Bosch-Geraete.
 
-Die für die Verbindung notwendigen Zugangsdaten werden ausschliesslich lokal
-im Datenspeicher des Plugins abgelegt und lassen sich über „Entkoppeln“ vollständig
-entfernen.
+Die lokale Registrierung erfolgt ueber HTTPS-Port 8443; die Bosch Local API
+verwendet anschliessend Port 8444. Diese Ports muessen im lokalen Netzwerk
+erreichbar sein.
+
+Client-Zertifikat und privater Schluessel werden lokal im Datenspeicher des
+Plugins abgelegt. **Entkoppeln** entfernt diese lokalen Daten. Falls der
+registrierte Client auch aus der Bosch App entfernt werden soll, loeschen Sie
+ihn dort unter **Management → Mobile devices**.
 
 ## Geräte in der HCU
 
@@ -140,10 +154,13 @@ Dabei werden alle Zugangsdaten und Einstellungen des Plugins gelöscht.
 
 ## Häufige Fragen
 
-**Die Bosch-Zentrale wird nicht gefunden.**
-Prüfen Sie, ob Zentrale und HCU im selben Netzwerk sind und ob die
-Pairing-PIN noch gültig ist. Die Pairing-Taste muss innerhalb von etwa zwei
-Minuten nach dem Start des Pairings gedrückt werden.
+**Die Bosch-Zentrale wird nicht erreicht oder die Registrierung scheitert.**
+Pruefen Sie die lokale IP-Adresse, das Controller-Systempasswort und ob HCU und
+Controller sich gegenseitig erreichen koennen. Gastnetzwerke und Client-Isolation
+koennen die Verbindung verhindern. Bei HTTP 401 ist laut Bosch das
+Systempasswort falsch; HTTP 400 weist laut Bosch auf ein ungueltiges Zertifikat
+oder ungueltige Parameter hin. Andere Statuscodes werden nicht ohne Bosch-Beleg
+einer bestimmten Ursache zugeordnet.
 
 **Geräte sind in der Inbox, aber nicht im Bestand.**
 Die HCU übernimmt angebotene Geräte erst nach einer Neuverbindung. Starten Sie

@@ -3,7 +3,7 @@ import { api } from './api.js';
 
 function PairingCard({ status, onDone }) {
   const [host, setHost] = useState('');
-  const [pin, setPin] = useState('');
+  const [systemPassword, setSystemPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null); // {kind:'err'|'ok', text}
 
@@ -12,23 +12,25 @@ function PairingCard({ status, onDone }) {
 
   async function pair() {
     setBusy(true);
-    setMsg({ kind: 'ok', text: 'Pairing läuft – bitte jetzt die Pairing-Taste am Controller drücken!' });
+    setMsg({ kind: 'ok', text: 'Registrierung läuft …' });
     try {
-      await api.boschPair(host.trim(), pin.trim());
-      setMsg({ kind: 'ok', text: 'Pairing erfolgreich – Geräte werden geladen.' });
+      const result = await api.boschPair(host.trim(), systemPassword);
+      setMsg(result.status.connected
+        ? { kind: 'ok', text: 'Registrierung und Verbindung erfolgreich – Geräte werden geladen.' }
+        : { kind: 'err', text: 'Registrierung erfolgreich, aber die Bosch-API-Verbindung ist fehlgeschlagen. ' + (result.status.lastError || 'Verbindung wird erneut versucht.') });
       onDone();
     } catch (err) {
       setMsg({ kind: 'err', text: err.message });
     } finally {
       setBusy(false);
-      setPin('');
+      setSystemPassword('');
     }
   }
 
   async function unpair() {
-    if (!window.confirm('Pairing wirklich aufheben? Das Plugin entfernt seinen Client vom Controller.')) return;
+    if (!window.confirm('Lokale Bosch-Kopplungsdaten entfernen? Den registrierten Client muessen Sie anschliessend bei Bedarf in der Bosch App unter Management → Mobile devices loeschen.')) return;
     setBusy(true);
-    try { await api.boschUnpair(); setMsg({ kind: 'ok', text: 'Entkoppelt.' }); onDone(); }
+    try { await api.boschUnpair(); setMsg({ kind: 'ok', text: 'Lokale Zugangsdaten entfernt. Den Client koennen Sie in der Bosch App unter Management → Mobile devices loeschen.' }); onDone(); }
     catch (err) { setMsg({ kind: 'err', text: err.message }); }
     finally { setBusy(false); }
   }
@@ -58,18 +60,19 @@ function PairingCard({ status, onDone }) {
     <div className="card">
       <h2>Bosch Smart Home Zentrale</h2>
       <ol className="steps">
-        <li>Pairing-PIN in der Bosch&nbsp;Companion&nbsp;App ermitteln: <em>Einstellungen → Systemsteuerung → Systemdaten → Pairing-PIN</em>.</li>
-        <li>Hier Controller-Adresse und PIN eintragen.</li>
-        <li>Auf „Koppeln“ klicken und danach die <strong>Pairing-Taste am Controller</strong> drücken (sie leuchtet kurz).</li>
+        <li>Die lokale IP-Adresse des Bosch-Controllers und sein <strong>Systempasswort</strong> eingeben. Eine Pairing-PIN aus der App wird nicht benoetigt.</li>
+        <li>Beim SHC II die Taste an der Vorderseite kurz druecken. Beim aelteren SHC die Taste gedrueckt halten, bis die LEDs blinken.</li>
+        <li>Unmittelbar danach „Koppeln“ waehlen, damit die Registrierung waehrend der Freigabe gesendet wird.</li>
       </ol>
       <div className="row">
-        <input placeholder="IP oder Name des Controllers (SHC)" value={host} onChange={(e) => setHost(e.target.value)} style={{ minWidth: 240 }} />
-        <input placeholder="Pairing-PIN" type="password" value={pin} onChange={(e) => setPin(e.target.value)} />
-        <button className="action" onClick={pair} disabled={busy || !host || !pin}><span className="msi">link</span>
-          {busy ? 'Kopple… (Taste drücken!)' : 'Koppeln'}
+        <input placeholder="Lokale IP-Adresse des Controllers" value={host} onChange={(e) => setHost(e.target.value)} style={{ minWidth: 240 }} />
+        <input placeholder="Bosch-Systempasswort" type="password" value={systemPassword} onChange={(e) => setSystemPassword(e.target.value)} />
+        <button className="action" onClick={pair} disabled={busy || !host || !systemPassword}><span className="msi">link</span>
+          {busy ? 'Registriere…' : 'Koppeln'}
         </button>
       </div>
       {msg && <p className={msg.kind === 'err' ? 'error' : 'okmsg'}>{msg.text}</p>}
+      <p className="hint">HCU und Controller muessen sich im Netzwerk erreichen koennen. LAN und WLAN koennen kombiniert werden; Gastnetz oder Client-Isolation koennen die Verbindung blockieren. Eine Portfreigabe ins Internet ist nicht erforderlich.</p>
       <p className="hint">Hinweis: Die Bosch Local API ist Privatnutzung vorbehalten; die Client-Id beginnt verpflichtend mit <code>oss_</code>.</p>
     </div>
   );

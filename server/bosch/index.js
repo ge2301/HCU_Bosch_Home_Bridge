@@ -12,6 +12,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const net = require('net');
 const EventEmitter = require('events');
 
 const ShcClient = require('./shc-client');
@@ -81,22 +82,27 @@ class BoschManager extends EventEmitter {
   // ---- pairing ----------------------------------------------------------------
 
   /** Pair with the SHC. The physical button must have been pressed before. */
-  async pair(host, pin, name) {
+  async pair(host, systemPassword, name) {
+    if (!net.isIP(host)) throw new Error('Bitte die lokale IP-Adresse des Bosch-Controllers eingeben.');
     applog.info(`[bosch] pairing with ${host} ...`);
     const material = await pairing.pair({
       host,
-      pin,
+      systemPassword,
       name: name || 'HCU Bosch Bridge',
       port: this.ports.pairPort,
     });
     fs.mkdirSync(this._dir(), { recursive: true });
-    fs.writeFileSync(path.join(this._dir(), 'client.crt'), material.cert);
-    fs.writeFileSync(path.join(this._dir(), 'client.key'), material.key);
+    fs.chmodSync(this._dir(), 0o700);
+    fs.writeFileSync(path.join(this._dir(), 'client.crt'), material.cert, { mode: 0o600 });
+    fs.writeFileSync(path.join(this._dir(), 'client.key'), material.key, { mode: 0o600 });
     fs.writeFileSync(path.join(this._dir(), 'meta.json'), JSON.stringify({
       clientId: material.clientId,
-      clientKey: material.clientKey,
+      name: material.name,
       pairedAt: new Date().toISOString(),
-    }, null, 2));
+    }, null, 2), { mode: 0o600 });
+    fs.chmodSync(path.join(this._dir(), 'client.crt'), 0o600);
+    fs.chmodSync(path.join(this._dir(), 'client.key'), 0o600);
+    fs.chmodSync(path.join(this._dir(), 'meta.json'), 0o600);
     this.store.setMany({ boschHost: host, boschPaired: true });
     applog.info(`[bosch] paired with ${host} as ${material.clientId}`);
     await this.disconnect();
@@ -105,21 +111,12 @@ class BoschManager extends EventEmitter {
   }
 
   async unpair() {
-    const meta = this._meta();
-    const host = this.store.get('boschHost');
-    if (meta.clientId && meta.clientKey && host) {
-      try {
-        await pairing.unpair({ host, port: this.ports.pairPort, clientId: meta.clientId, clientKey: meta.clientKey });
-        applog.info('[bosch] client removed from SHC');
-      } catch (err) {
-        applog.warn('[bosch] unpair on SHC failed (removing local material anyway):', err.message);
-      }
-    }
     await this.disconnect();
     for (const f of ['client.crt', 'client.key', 'meta.json']) {
       try { fs.unlinkSync(path.join(this._dir(), f)); } catch { /* ignore */ }
     }
     this.store.setMany({ boschPaired: false });
+    applog.info('[bosch] local pairing material removed; remove the registered client in the Bosch app if desired');
     return this.status();
   }
 
@@ -130,6 +127,8 @@ class BoschManager extends EventEmitter {
     if (!this.isPaired()) throw new Error('nicht gepairt');
     this._connecting = true;
     try {
+      fs.chmodSync(this._dir(), 0o700);
+      fs.chmodSync(path.join(this._dir(), 'client.key'), 0o600);
       const cert = fs.readFileSync(path.join(this._dir(), 'client.crt'), 'utf8');
       const key = fs.readFileSync(path.join(this._dir(), 'client.key'), 'utf8');
       const meta = this._meta();

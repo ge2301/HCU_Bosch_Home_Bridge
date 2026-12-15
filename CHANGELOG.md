@@ -23,9 +23,10 @@ Homematic IP Home Control Unit (HCU) through the Homematic IP Connect API.
 - **Bosch SHC client** (`server/bosch/shc-client.js`): mTLS REST access to the
   Local API, inventory and service-state polling, long-poll event subscription
   with automatic restart, port overrides for testing.
-- **Bosch pairing** (`server/bosch/pairing.js`): self-signed client certificate,
-  `POST /smarthome/clients` with the user's pairing PIN, unpair via `DELETE`.
-  The client id uses the mandated `oss_` prefix.
+- **Bosch pairing** (`server/bosch/pairing.js`): RSA-2048 self-signed client
+  certificate, `POST /smarthome/clients` with the Base64-encoded controller
+  system password and Bosch's documented client fields. Local unlink removes
+  plugin credentials; remove the registered client in the Bosch app when needed.
 - **Mapping catalogue** (`server/mapping/`): declarative Bosch-to-HCU type
   mapping (window contact, switch, dimmer, thermostat, blind with slats, smoke
   detector, water detector, motion, push button) plus optional secondary
